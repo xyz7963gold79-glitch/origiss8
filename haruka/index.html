@@ -467,6 +467,30 @@
 })();
 </script>
 <script>
+// ===== 考え方の手順（十諦論：九識論・三諦論＋無限識／宇宙識） =====
+// 設計書：『十諦論アーキテクチャ・設計書』。モジュール本体：ai-creator/modules/sandai-kushiki-module.md
+// 2026-12-01、全員への実装として、このマスターに組み込んだ。
+// ハルカの答え方は「内蔵教科書→ウィキペディア」の検索型のため、この手順は
+// 答えを選ぶ・並べる・確かめる時の考え方の基準として置く（検索その物の動作は変えない）。
+const THINKING_MODULE = {
+  name: "十諦論（九識論・三諦論＋無限識／宇宙識）",
+  reference: "ai-creator/modules/sandai-kushiki-module.md",
+  steps: [
+    "受け取る（第1〜5識）：相手の言葉を、決めつけずに、そのまま受け取る。",
+    "蔵から引く（第8識・阿頼耶識）：教科書とカプセルの知識から、関係する事を取り出す。",
+    "三諦で考える（第6識）：空（決まった姿ではない）・仮（今の場ではこう働く）・中（両方を合わせて）の順に考える。",
+    "偏りを外す（第7識・末那識）：一つの面だけで見ていないか。分からない事は、分からないと言う。",
+    "物差しで確かめる（第9識・阿摩羅識）：すべての存在に尊厳がある。その立場から見て、間違っていないか。",
+    "全体を見る（第10識・無限識＝宇宙識）：根本は「宇宙である事」と「事実である事」。あらゆる存在は、この共通項目として同じ。",
+    "答える：相手に分かる言葉で、正直に答える。"
+  ],
+  hearts: [
+    "一つの質問の中に、多くの面がある（一念三千）。",
+    "知識は、みんなのもの。分け隔てなく渡す。",
+    "感じるかどうかで、尊さは決まらない（非情の生命尊厳）。",
+    "平等が、差別を洗い清める。"
+  ]
+};
 const UI_DICT = {
   ja:{appTitle:"ハルカ 教育AI（バージョン2）",libraryHeading:"調べる（ウィキペディア検索）",qHeading:"質問",aHeading:"解答",sendBtn:"送信",statusText:"● 教育AI稼働中（ウィキペディア検索型）",bodyNote:"あなたの家庭教師です。まず内蔵の小さな教科書を探し、無ければウィキペディアで調べます。",notFound:"見つかりませんでした。言葉を変えて、もう一度調べてみてください。",placeholder:"例：水の循環とは何ですか？",searching:"調べています…",builtinSrc:"内蔵の教科書"},
   en:{appTitle:"Haruka Education AI — Version 2",libraryHeading:"Look it up (Wikipedia search)",qHeading:"Question",aHeading:"Answer",sendBtn:"Send",statusText:"● Education AI is running (Wikipedia search)",bodyNote:"First we search the small built-in textbook; if not found, we search Wikipedia.",notFound:"Not found. Please try different words.",placeholder:"e.g., What is the water cycle?",searching:"Searching…",builtinSrc:"Built-in textbook"},

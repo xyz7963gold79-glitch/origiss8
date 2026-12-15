@@ -204,12 +204,18 @@ window.HARUKA_LOGIC = (function(){
     return t.trim();
   }
   function candidateTitles(question, textbook){
+    // 候補は「質問の主題そのもの」を指す形だけにする。一般的な言葉（例：首都）を
+    // キーワードとして引くと、主題と違う記事を答えにしてしまうため、主題の文を
+    // 助詞の境目で右から切り落とした形だけを候補にする（haruka.py で Gemini に
+    // 課した「主題そのものだけ」という決めと同じ考え方）。
     const out = [];
     const push = t => { t = (t || "").trim(); if(t && t.length >= 2 && !out.includes(t)) out.push(t); };
     for(const b of textbook){ if(b.chapterTitle && question.includes(b.chapterTitle)) push(b.chapterTitle); }
-    push(cleanTopic(question));
-    const {keywords} = extractKeywords(question);
-    for(const kw of keywords){ push(kw); if(out.length >= 4) break; }
+    const topic = cleanTopic(question);
+    push(topic);
+    const cuts = [];
+    for(let i = 0; i < topic.length; i++){ if("のはが".includes(topic[i])) cuts.push(i); }
+    for(let i = cuts.length - 1; i >= 0 && out.length < 4; i--){ push(topic.slice(0, cuts[i])); }
     return out.slice(0, 4);
   }
   const ADVANCED = ["senmon", "daigaku", "daigakuin"];

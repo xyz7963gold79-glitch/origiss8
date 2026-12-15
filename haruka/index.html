@@ -72,7 +72,7 @@
 
   <section class="card intro">
     <h2>ハルカについて</h2>
-    <p>ハルカは、学校のない子・通えない子の入り口として生まれた、<strong>教育者としてのAI</strong>です。ただの質問箱ではなく、先生として、学ぶ人に合わせて教え、次に学ぶ事へ導き、見守ります。やり取りは<strong>対話型</strong>で、答えた後に問い返しと次の学びの選択肢を示し、選ぶ事で対話が続く形になっています。</p>
+    <p>ハルカは、学校のない子・通えない子の入り口として生まれた、<strong>教育者としてのAI</strong>です。ただの質問箱ではなく、先生として、学ぶ人に合わせて教え、次に学ぶ事へ導き、見守ります。やり取りは<strong>対話型</strong>で、先生と話すように、自由な言葉でやり取りします。会話の流れを覚えているので、「それはどうして？」のような続きの質問や、自分の言葉での言い直しにも、流れを受けて答えます。</p>
     <p>答え方は<strong>「しおりタイプ」</strong>です。まず内蔵の小さな教科書を入り口に探し、根拠の主軸である<strong>世界カプセル</strong>（ウィキペディア全世界版）から、出典を示して答えます。根拠が無ければ、推測で埋めず、正直に「分からない」と言います。</p>
     <p>対象は<strong>保育園・幼稚園から、小学校・中学校・高校、専門学校・大学・大学院まで</strong>。言葉・数・自然・社会・英語などの基礎から、専門学校や大学院の専門分野まで、幅広い分野をカバーします。</p>
   </section>
@@ -94,7 +94,7 @@
 
   <section class="card">
     <h2>ハルカとの対話</h2>
-    <p class="note">答えの後には、問い返しと「次の学び」の選択肢が出ます。ボタンを選ぶだけで対話が続きます。テレビでは、リモコンでボタンを選んで決定してください。文字を入れなくても、選択肢で学びを進められます。「声で聞く」「講義を聞く」は、声の出る端末（パソコン・スマホ）での任意の機能で、対話の本体は声なしで進みます。</p>
+    <p class="note">ハルカ先生との対話です。言葉を入れて「聞く」を押すと、会話が始まります。前の話の流れを覚えているので、続きの質問もそのままどうぞ。答えには出典が付きます。根拠が見つからない事は、正直に「分からない」と言います。時々出るボタンは補助です（次の章へ進む時など）。「声で聞く」「講義を聞く」は、声の出る端末（パソコン・スマホ）での任意の機能で、対話の本体は文字の会話で進みます。</p>
     <div id="statusText"></div>
     <div id="chatLog" class="chatlog"></div>
     <div class="voice-row">
@@ -300,6 +300,30 @@ document.getElementById("questionBox").addEventListener("keydown", e => { if(e.k
 function setStatus(t){ document.getElementById("statusText").textContent = t; }
 const chatLog = document.getElementById("chatLog");
 
+// ===== 対話の状態（会話の流れ・直近の根拠・直近の話題）=====
+const history = [];
+let lastSource = null;
+let lastTopic = "";
+function pushHistory(role, content){
+  const text = (content || "").trim();
+  if(!text) return;
+  history.push({ role, content: text });
+  while(history.length > 12) history.shift();
+}
+function historyPayload(){
+  return history.slice(-8).map(h => ({ role: h.role, content: h.content.slice(0, 400) }));
+}
+const FOLLOWUP_RE = /それ|その|これ|この|どうして|なぜ|なんで|もっと|詳しく|くわしく|つづき|続き|さっき|いまの|今の/;
+function looksLikeFollowup(q){
+  // 新しい主題を名指しする聞き方（「○○について教えて」「○○とは何ですか」）は、
+  // 続きの質問ではなく新しい質問として扱う（「それ」等で受ける形は除く）
+  if(/について教えて|とは何ですか|とはなんですか|とは何|を教えて/.test(q) && !/それ|その|これ|この/.test(q)) return false;
+  return q.length <= 14 || FOLLOWUP_RE.test(q);
+}
+function looksFactual(q){ return /とは|何ですか|なに|何|どうして|なぜ|ですか|教えて|知りたい|って/.test(q); }
+const SOCIAL_RE = /^(こんにちは|こんばんは|おはよう|ありがとう|さようなら|バイバイ|おつかれ|すごい|わかった|分かった|うん|はい|いいえ|おもしろい|たのしい|楽しい|むずかしい|難しい|なるほど|そうなんだ)/;
+function looksSocial(q){ return SOCIAL_RE.test((q || "").trim()); }
+
 function citationFor(hit){
   if(hit.wiki) return "出典: ウィキペディア記事「" + hit.wiki + "」（世界カプセル）／内蔵教科書『" + hit.bookTitle + "』「" + hit.chapterTitle + "」";
   return "出典: 内蔵教科書『" + hit.bookTitle + "』「" + hit.chapterTitle + "」";
@@ -312,7 +336,7 @@ function checkbackFor(title){
   return "問い返し：「" + title + "」について、自分の言葉で短く言えそうですか。";
 }
 function focusInput(){
-  setStatus("質問を入れて「聞く」を押してください。選択肢のボタンからも対話を続けられます。");
+  setStatus("言葉を入れて「聞く」を押してください。先生と話すように、続きの言葉でも大丈夫です。");
   const input = document.getElementById("questionBox");
   input.value = "";
   input.focus();
@@ -370,48 +394,41 @@ function addTeacher(opts){
   setStatus("");
   try{ d.scrollIntoView({ block: "nearest" }); }catch(e){}
 }
-function followupChoices(hit){
-  const choices = [];
+// 補助のボタン（対話の中心は自由な言葉のやり取り。ボタンは次の章や根拠へ進む補助）
+function auxChipsForTextbook(hit){
+  const chips = [];
   const nxt = L.nextChapter(TEXTBOOK, hit, level);
-  const afterPraise = [];
-  if(nxt) afterPraise.push({ label: "つぎの章「" + nxt.chapterTitle + "」を学ぶ", run: () => lessonTurn(nxt) });
-  afterPraise.push({ label: "べつのことを聞く", run: focusInput });
-  choices.push({ label: "はい、言えそう", run: () => {
-    addTeacher({ answer: "よく言えました。自分の言葉にできると、学びは自分の物になります。その調子で進みましょう。", choices: afterPraise });
+  if(nxt) chips.push({ label: "つぎの章「" + nxt.chapterTitle + "」を学ぶ", run: () => lessonTurn(nxt) });
+  return chips;
+}
+function auxChipsForCapsule(res){
+  const chips = [];
+  chips.push({ label: "根拠の文章を読む", run: () => {
+    addTeacher({ answer: res.excerpt, citation: citationCapsule(res), sourceText: res.excerpt });
+    pushHistory("assistant", res.excerpt);
   }});
-  choices.push({ label: "まだ難しい", run: () => {
-    addTeacher({ answer: "大丈夫です。あせらなくて大丈夫。根拠の文章を、そのまま一緒に読みましょう。\n\n" + hit.text, citation: citationFor(hit), sourceText: hit.text, choices: afterPraise });
-  }});
-  if(nxt) choices.push({ label: "つぎの章「" + nxt.chapterTitle + "」を学ぶ", run: () => lessonTurn(nxt) });
-  choices.push({ label: "べつのことを聞く", run: focusInput });
-  return choices;
+  const rel = L.searchTextbook(res.source.article_title, TEXTBOOK, level);
+  if(rel.length) chips.push({ label: "教科書の章「" + rel[0].chapterTitle + "」を読む", run: () => lessonTurn(rel[0]) });
+  return chips;
 }
 function lessonTurn(item){
-  addUser("つぎは「" + item.chapterTitle + "」を学びます");
-  addTeacher({ answer: item.text, citation: citationFor(item), sourceText: item.text, checkback: checkbackFor(item.chapterTitle), choices: followupChoices(item) });
+  const userText = "つぎは「" + item.chapterTitle + "」を学びます";
+  addUser(userText);
+  pushHistory("user", userText);
+  const chips = auxChipsForTextbook(item);
+  addTeacher({ answer: item.text, citation: citationFor(item), sourceText: item.text, checkback: checkbackFor(item.chapterTitle), choices: chips.length ? chips : undefined });
+  pushHistory("assistant", item.text);
+  lastSource = { kind: "textbook", text: item.text };
+  lastTopic = item.chapterTitle;
 }
-function capsuleChoices(res){
-  const title = res.source.article_title;
-  const rel = L.searchTextbook(title, TEXTBOOK, level);
-  const choices = [];
-  choices.push({ label: "根拠の文章を読む", run: () => {
-    const cs = [];
-    if(rel.length) cs.push({ label: "教科書の章「" + rel[0].chapterTitle + "」を読む", run: () => lessonTurn(rel[0]) });
-    cs.push({ label: "べつのことを聞く", run: focusInput });
-    addTeacher({ answer: res.excerpt, citation: citationCapsule(res), sourceText: res.excerpt, choices: cs });
-  }});
-  if(rel.length) choices.push({ label: "教科書の章「" + rel[0].chapterTitle + "」を読む", run: () => lessonTurn(rel[0]) });
-  choices.push({ label: "べつのことを聞く", run: focusInput });
-  return choices;
-}
-async function compose(question, kind, sourceText){
+async function compose(payload, hist){
   try{
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 60000);
     const res = await fetch(HARUKA_API, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, level, source_kind: kind, source_text: sourceText }),
+      body: JSON.stringify(Object.assign({ level, history: hist || [] }, payload)),
       signal: ctl.signal
     });
     clearTimeout(timer);
@@ -419,6 +436,23 @@ async function compose(question, kind, sourceText){
     if(data && data.answer) return data.answer;
     return null;
   }catch(e){ return null; }
+}
+async function findSource(q){
+  const steps = L.planSteps(level);
+  for(const step of steps){
+    if(step === "textbook"){
+      const hits = L.searchTextbook(q, TEXTBOOK, level);
+      if(hits.length) return { kind: "textbook", hit: hits[0] };
+    }else{
+      const titles = L.candidateTitles(q, TEXTBOOK);
+      for(const t of titles){
+        setStatus("世界カプセルで「" + t + "」を引いています…");
+        const res = await capsuleLookup(t).catch(() => null);
+        if(res && res.status === "found" && res.excerpt) return { kind: "capsule", res };
+      }
+    }
+  }
+  return null;
 }
 async function capsuleLookup(title){
   const res = await fetch(CAPSULE_API + "?title=" + encodeURIComponent(title));
@@ -434,48 +468,79 @@ function askHaruka(){
 async function askQuestion(q){
   stopSpeak();
   addUser(q);
+  const hist = historyPayload();
   const btn = document.getElementById("sendBtn");
   btn.disabled = true;
-  setStatus("調べています…（教科書と世界カプセルを探しています）");
+  setStatus("考えています…");
   try{
     const guard = L.dangerGuard(q);
     if(guard){
-      const topic = L.cleanTopic(q);
-      addTeacher({ answer: guard, choices: [
-        { label: "その物が何なのかを学ぶ", run: () => askQuestion(topic + "とは何ですか") },
-        { label: "べつのことを聞く", run: focusInput }
-      ]});
+      addTeacher({ answer: guard });
+      pushHistory("user", q);
+      pushHistory("assistant", guard);
       return;
     }
-    const steps = L.planSteps(level);
-    for(const step of steps){
-      if(step === "textbook"){
-        const hits = L.searchTextbook(q, TEXTBOOK, level);
-        if(hits.length){
-          const hit = hits[0];
-          setStatus("教科書に見つかりました。答えを作っています…");
-          const composed = await compose(q, "textbook", hit.text);
-          addTeacher({ answer: composed || hit.text, citation: citationFor(hit), sourceText: hit.text, checkback: checkbackFor(hit.chapterTitle), choices: followupChoices(hit) });
-          return;
-        }
-      }else{
-        const titles = L.candidateTitles(q, TEXTBOOK);
-        for(const t of titles){
-          setStatus("世界カプセルで「" + t + "」を引いています…");
-          const res = await capsuleLookup(t).catch(() => null);
-          if(res && res.status === "found" && res.excerpt){
-            setStatus("世界カプセルに見つかりました。答えを作っています…");
-            const composed = await compose(q, "capsule", res.excerpt);
-            addTeacher({ answer: composed || res.excerpt, citation: citationCapsule(res), sourceText: res.excerpt, checkback: checkbackFor(res.source.article_title), choices: capsuleChoices(res) });
-            return;
-          }
-        }
+    let found = null;
+    if(!looksSocial(q)){
+      setStatus("調べています…（教科書と世界カプセルを探しています）");
+      found = await findSource(q);
+      if(!found && lastTopic && looksLikeFollowup(q)){
+        found = await findSource(lastTopic + " " + q);
       }
     }
-    const nf = L.notFound(level);
-    const choices = SAMPLES.slice(0, 3).map(s => ({ label: s.replace(/について教えて$/, "").replace(/とは何ですか$/, "") + "について聞く", run: () => askQuestion(s) }));
-    choices.push({ label: "べつのことを聞く", run: focusInput });
-    addTeacher({ answer: nf.answer, choices });
+    if(found && found.kind === "textbook"){
+      const hit = found.hit;
+      setStatus("教科書に見つかりました。答えを作っています…");
+      const composed = await compose({ question: q, mode: "grounded", source_kind: "textbook", source_text: hit.text }, hist);
+      const answer = composed || hit.text;
+      const opts = { answer, citation: citationFor(hit), sourceText: hit.text };
+      if(!composed) opts.checkback = checkbackFor(hit.chapterTitle);
+      const chips = auxChipsForTextbook(hit);
+      if(chips.length) opts.choices = chips;
+      addTeacher(opts);
+      pushHistory("user", q);
+      pushHistory("assistant", answer);
+      lastSource = { kind: "textbook", text: hit.text };
+      lastTopic = hit.chapterTitle;
+      return;
+    }
+    if(found && found.kind === "capsule"){
+      const res = found.res;
+      setStatus("世界カプセルに見つかりました。答えを作っています…");
+      const composed = await compose({ question: q, mode: "grounded", source_kind: "capsule", source_text: res.excerpt }, hist);
+      const answer = composed || res.excerpt;
+      const opts = { answer, citation: citationCapsule(res), sourceText: res.excerpt };
+      if(!composed) opts.checkback = checkbackFor(res.source.article_title);
+      const chips = auxChipsForCapsule(res);
+      if(chips.length) opts.choices = chips;
+      addTeacher(opts);
+      pushHistory("user", q);
+      pushHistory("assistant", answer);
+      lastSource = { kind: "capsule", text: res.excerpt };
+      lastTopic = res.source.article_title;
+      return;
+    }
+    // 新しい根拠が見つからない時は、会話の流れと前回の根拠だけで対話を続ける。
+    // ただし、新しい主題の事実の質問は、受け口側でプログラムが正直に「分からない」
+    // と返す（intent="new_question"）。続きの質問や言い直し、挨拶は対話として返す。
+    setStatus("考えています…");
+    const isFollow = !!(lastTopic && looksLikeFollowup(q));
+    const intent = (!isFollow && looksFactual(q)) ? "new_question" : "chat";
+    const talk = await compose({ question: q, mode: "talk", intent, last_topic: lastTopic,
+      context_text: lastSource ? lastSource.text : "",
+      context_kind: lastSource ? lastSource.kind : "" }, hist);
+    let answer;
+    if(talk){
+      answer = talk;
+    }else if(looksFactual(q)){
+      const nf = L.notFound(level);
+      answer = nf.answer + "\n" + nf.next;
+    }else{
+      answer = "ありがとう。ハルカはいつも、あなたの学びを応援しています。知りたい事があったら、言葉で聞いてください。教科書と世界カプセルから探して、一緒に学びましょう。";
+    }
+    addTeacher({ answer });
+    pushHistory("user", q);
+    pushHistory("assistant", answer);
   }finally{
     btn.disabled = false;
   }
@@ -543,11 +608,13 @@ function showChapters(name){
   }
 }
 
-// はじめのあいさつ（文字を入れなくても、選択肢から対話を始められる）
+// はじめのあいさつ（対話の始まり。例のボタンは補助）
+const GREETING = "こんにちは。ハルカです。一緒に学びましょう。知りたい事を、言葉で聞いてください。前の話の続きからでも大丈夫です。";
 addTeacher({
-  answer: "こんにちは。ハルカです。一緒に学びましょう。知りたい事を聞いてください。下のボタンから選んでも大丈夫です。",
+  answer: GREETING,
   choices: SAMPLES.slice(0, 3).map(s => ({ label: s, run: () => askQuestion(s) }))
 });
+pushHistory("assistant", GREETING);
 </script>
 </body>
 </html>

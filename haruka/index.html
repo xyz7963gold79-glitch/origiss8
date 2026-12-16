@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ハルカ ― 学校のない子・回線のない地域のための教育AI</title>
+<style>
+  body { font-family: sans-serif; margin: 0; background: #f6f8fb; color: #222; }
+  header { background: #2b6cb0; color: #fff; padding: 10px 14px; }
+  header h1 { font-size: 20px; margin: 0; }
+  header p { font-size: 12px; margin: 4px 0 0; }
+  main { max-width: 760px; margin: 0 auto; padding: 12px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  select, button { font-size: 15px; padding: 8px; }
+  #chat { background: #fff; border: 1px solid #cbd5e0; border-radius: 8px;
+          padding: 12px; min-height: 300px; margin: 12px 0; }
+  .msg { margin: 10px 0; line-height: 1.7; white-space: pre-wrap; }
+  .user { color: #2b6cb0; font-weight: bold; }
+  .haruka { background: #ebf5ff; border-radius: 8px; padding: 10px; }
+  .badge { display: inline-block; font-size: 11px; background: #faf089;
+           border: 1px solid #d69e2e; border-radius: 4px; padding: 1px 6px; }
+  .next { font-size: 13px; color: #4a5568; margin-top: 6px; }
+  textarea { width: 100%; font-size: 16px; padding: 10px; box-sizing: border-box; }
+  .note { font-size: 12px; color: #4a5568; background: #fff;
+          border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; }
+  details { margin-top: 10px; }
+  #record { font-size: 12px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ハルカ ― 教育AI</h1>
+  <p>学校のない子、回線のない地域の方々が、通信なしでも学べるように作られた教育AIです。</p>
+</header>
+<main>
+  <div class="row">
+    <label>学びの段階：
+      <select id="level">
+        <option value="3さい">保育園・幼稚園</option>
+        <option value="ていがくねん">小学校 低学年</option>
+        <option value="こうがくねん" selected>小学校 高学年</option>
+        <option value="ちゅうがく">中学校</option>
+        <option value="こうこう">高校</option>
+        <option value="せんもん">専門学校</option>
+        <option value="いっぱん">大学・一般</option>
+        <option value="だいがくいん">大学院</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="speak"> 答えを読み上げる</label>
+    <button id="pendingBtn" type="button">控えてある質問を見る</button>
+  </div>
+
+  <div id="chat"></div>
+
+  <textarea id="q" rows="3" placeholder="知りたい事を、言葉で聞いてください"></textarea>
+  <div class="row" style="margin-top:8px">
+    <button id="send" type="button">聞く</button>
+    <span id="status" style="font-size:13px;color:#4a5568"></span>
+  </div>
+
+  <div class="note" style="margin-top:14px">
+    <b>できる事の違いについて</b><br>
+    インターネットがない時（オフライン）は、AISが編集した教科書群（電子書籍）と、
+    ウィキペディア各国語版（世界カプセル）をもとに、出典を示して答えます。
+    この範囲に無い事は、正直に「分からない」と答えます。分からなかった質問は
+    端末に控えておき、インターネットにつながった時に調べてお知らせします。<br>
+    インターネットがある時は、百科事典として広く答える事に加えて、対話型AIとして
+    自由にお話しでき、難しい話は大きなAI（無料の範囲）につないで答えます。
+    その時は、答えにその事を表示します。<br>
+    学習の記録は、あなたの端末の中だけに残ります。サーバーには送りません。
+    名前や住所などの個人情報は、聞きません。<br>
+    仕組み：答えの判断と根拠の管理は十諦論演算エンジンが担い、知識は
+    クウタル・メガクラウド（多連装型）から出典・証明つきで取り出します。
+    言葉を作るのは、自前の環境で動く小さなモデルです。
+  </div>
+
+  <details>
+    <summary>学習の記録（この端末の中だけ）</summary>
+    <div id="record"></div>
+  </details>
+</main>
+
+<script>
+// 受け口の接続先。運用時は ?api= や localStorage の haruka_api で差し替えられる。
+const API = new URLSearchParams(location.search).get('api')
+  || localStorage.getItem('haruka_api') || 'http://127.0.0.1:8794';
+
+const chat = document.getElementById('chat');
+const qBox = document.getElementById('q');
+const statusEl = document.getElementById('status');
+const levelEl = document.getElementById('level');
+const speakEl = document.getElementById('speak');
+
+function store(key, val) { localStorage.setItem(key, JSON.stringify(val)); }
+function read(key, def) {
+  try { return JSON.parse(localStorage.getItem(key)) || def; }
+  catch (e) { return def; }
+}
+
+let history = read('haruka_history', []);
+let lastSourceText = null;
+
+function addMsg(cls, text) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + cls;
+  d.textContent = text;
+  chat.appendChild(d);
+  chat.scrollTop = chat.scrollHeight;
+  return d;
+}
+
+function speak(text) {
+  if (!speakEl.checked || !('speechSynthesis' in window)) return;
+  const u = new SpeechSynthesisUtterance(text.slice(0, 400));
+  u.lang = 'ja-JP';
+  speechSynthesis.cancel();
+  speechSynthesis.speak(u);
+}
+
+function saveRecord(entry) {
+  const rec = read('haruka_record', []);
+  rec.push(entry);
+  store('haruka_record', rec.slice(-200));
+  renderRecord();
+}
+function renderRecord() {
+  const rec = read('haruka_record', []);
+  document.getElementById('record').textContent =
+    rec.map(r => `${r.at}［${r.level}］${r.question} → ${r.status}`).join('\n')
+    || 'まだ記録はありません。';
+}
+
+async function ask(question, fromPending) {
+  statusEl.textContent = '考えています…（少し時間がかかります）';
+  let res;
+  try {
+    // 逐次表示：処理の段を順に受け取って表示し、最後に答えを受け取る
+    const r = await fetch(API + '/ask-stream', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        question, level: levelEl.value,
+        history, context_text: lastSourceText
+      })
+    });
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, {stream: true});
+      const blocks = buf.split('\n\n');
+      buf = blocks.pop();
+      for (const b of blocks) {
+        const ev = /event: (\w+)/.exec(b);
+        const dm = /data: (.*)/s.exec(b);
+        if (!ev || !dm) continue;
+        const data = JSON.parse(dm[1]);
+        if (ev[1] === 'progress') {
+          statusEl.textContent = data.label + '…';
+        } else if (ev[1] === 'answer') {
+          res = data;
+        } else if (ev[1] === 'error') {
+          throw new Error(data.error || 'error');
+        }
+      }
+    }
+    if (!res) throw new Error('no answer');
+  } catch (e) {
+    statusEl.textContent = 'つながりませんでした。質問は端末に控えました。';
+    const p = read('haruka_pending', []);
+    if (!p.some(x => x.question === question)) {
+      p.push({question, level: levelEl.value, at: new Date().toISOString()});
+      store('haruka_pending', p);
+    }
+    return;
+  }
+  statusEl.textContent = '';
+  if (res.error) { addMsg('haruka', 'ごめんなさい、うまく動きませんでした。'); return; }
+
+  addMsg('user', 'あなた： ' + question);
+  const box = document.createElement('div');
+  box.className = 'msg haruka';
+  box.textContent = 'ハルカ： ' + (res.answer || '分からない');
+  chat.appendChild(box);
+  if (res.used_online) {
+    const b = document.createElement('div');
+    b.innerHTML = '<span class="badge">オンラインの大きなAIにつないで作った答えです</span>';
+    box.appendChild(b);
+  }
+  if (res.next_study) {
+    const n = document.createElement('div');
+    n.className = 'next';
+    n.textContent = res.next_study;
+    box.appendChild(n);
+  }
+  chat.scrollTop = chat.scrollHeight;
+  speak(res.answer || '');
+
+  history.push({role: 'user', content: question});
+  if (res.answer) history.push({role: 'assistant', content: res.answer});
+  history = history.slice(-12);
+  store('haruka_history', history);
+  if (res.source_text) lastSourceText = res.source_text;
+
+  if (res.pending && !fromPending) {
+    const p = read('haruka_pending', []);
+    if (!p.some(x => x.question === question)) {
+      p.push({question, level: levelEl.value, at: new Date().toISOString()});
+      store('haruka_pending', p);
+    }
+  }
+  if (fromPending) {
+    const p = read('haruka_pending', [])
+      .filter(x => x.question !== question);
+    store('haruka_pending', p);
+  }
+  saveRecord({at: new Date().toLocaleString('ja-JP'), level: levelEl.value,
+              question, status: res.status || ''});
+}
+
+document.getElementById('send').addEventListener('click', () => {
+  const q = qBox.value.trim();
+  if (!q) return;
+  qBox.value = '';
+  ask(q, false);
+});
+qBox.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    document.getElementById('send').click();
+  }
+});
+
+document.getElementById('pendingBtn').addEventListener('click', async () => {
+  const p = read('haruka_pending', []);
+  if (!p.length) { alert('控えてある質問はありません。'); return; }
+  addMsg('haruka', `控えてあった質問 ${p.length} 件を、順に調べます。`);
+  for (const item of p.slice()) {
+    levelEl.value = item.level || levelEl.value;
+    await ask(item.question, true);
+  }
+});
+
+// つながった時に、控えてある質問を自動で調べ直す
+window.addEventListener('online', () => {
+  const p = read('haruka_pending', []);
+  if (p.length) document.getElementById('pendingBtn').click();
+});
+
+// 小さい子（保育園・低学年）は読み上げを既定でオンにする
+levelEl.addEventListener('change', () => {
+  if (levelEl.value === '3さい' || levelEl.value === 'ていがくねん') {
+    speakEl.checked = true;
+  }
+});
+
+addMsg('haruka', 'ハルカです。一緒に学びましょう。知りたい事を、言葉で聞いてください。');
+renderRecord();
+</script>
+</body>
+</html>
